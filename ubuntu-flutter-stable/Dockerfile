@@ -1,15 +1,16 @@
-# Usar Ubuntu 22.04 como base
-FROM ubuntu:22.04
+# Usar Ubuntu 24.04 como base
+FROM ubuntu:24.04
 
 # Metadados da imagem
 LABEL maintainer="mikaelboffsysmo" \
       description="Imagem baseada em Ubuntu com flutter e android para build de aplicação android." \
-      version="1.0"
+      version="2.0"
 
 # Evitar diálogos interativos durante a instalação
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Instalar dependências básicas, locales e software-properties-common
+# Instalar dependências básicas, locales e software-properties-common.
+# Os pacotes lib*-dev são para compilar a Ruby (ver abaixo) e gems nativas.
 RUN apt-get update && apt-get install -y \
     curl \
     git \
@@ -18,8 +19,13 @@ RUN apt-get update && apt-get install -y \
     zip \
     libglu1-mesa \
     openjdk-21-jdk \
-    ruby-full \
     build-essential \
+    libssl-dev \
+    libyaml-dev \
+    libffi-dev \
+    libgmp-dev \
+    libreadline-dev \
+    zlib1g-dev \
     libsqlite3-dev \
     locales \
     software-properties-common \
@@ -27,9 +33,22 @@ RUN apt-get update && apt-get install -y \
 
 # Configurar Locale para UTF-8 pt_BR (Exigência do Fastlane)
 RUN locale-gen pt_BR.UTF-8
-ENV LANG pt_BR.UTF-8
-ENV LANGUAGE pt_BR:pt
-ENV LC_ALL pt_BR.UTF-8
+ENV LANG=pt_BR.UTF-8
+ENV LANGUAGE=pt_BR:pt
+ENV LC_ALL=pt_BR.UTF-8
+
+# Ruby compilada via ruby-build em vez do `ruby-full` do apt: a do Ubuntu
+# 22.04 era a 3.0 (EOL) e a do 24.04 é a 3.2 (EOL) — as dependências atuais do
+# fastlane (googleauth, signet, google-apis-core) já exigem Ruby >= 3.2 e o
+# próprio fastlane avisa que vai exigir >= 3.3. Para subir de versão, troque
+# RUBY_VERSION (e RUBY_BUILD_VERSION se a nova Ruby não estiver no ruby-build).
+ARG RUBY_VERSION=3.4.11
+ARG RUBY_BUILD_VERSION=v20260924
+RUN git clone --depth 1 --branch ${RUBY_BUILD_VERSION} https://github.com/rbenv/ruby-build.git /tmp/ruby-build && \
+    /tmp/ruby-build/install.sh && \
+    rm -rf /tmp/ruby-build && \
+    RUBY_CONFIGURE_OPTS="--disable-install-doc" ruby-build ${RUBY_VERSION} /usr/local && \
+    ruby -v
 
 # Instalar GitLab CLI (glab)
 RUN curl -L https://gitlab.com/gitlab-org/cli/-/releases/v1.91.0/downloads/glab_1.91.0_linux_amd64.deb -o glab.deb && \
@@ -37,7 +56,7 @@ RUN curl -L https://gitlab.com/gitlab-org/cli/-/releases/v1.91.0/downloads/glab_
     rm glab.deb
 
 # Instalar Fastlane e Bundler
-RUN gem install fastlane bundler -NV
+RUN gem install fastlane bundler -N
 
 # Configurar variáveis de ambiente para Android e Java
 ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
