@@ -12,6 +12,7 @@ on:
         - cypress-browsers-gcloud
         - debian-graalvm-maven
         - ubuntu-flutter-stable
+        - sysmo-2fa-build
         default: node-alpine-gcloud
       tag:
         description: "Tag da imagem Docker"
