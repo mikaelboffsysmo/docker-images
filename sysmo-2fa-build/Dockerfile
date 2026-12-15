@@ -6,10 +6,6 @@
 # Mudou este arquivo → suba a revisão (ou o Rust), publique a imagem e atualize o .gitlab-ci.yml.
 FROM ubuntu:22.04
 
-LABEL org.opencontainers.image.title="sysmo-2fa-build" \
-      org.opencontainers.image.version="1.100.0-1" \
-      org.opencontainers.image.description="Build do Sysmo 2FA: Rust + Tauri 2 (Linux e Windows via cargo-xwin), Node, NSIS"
-
 ARG DEBIAN_FRONTEND=noninteractive
 ARG RUST_VERSION=1.100.0
 ARG NODE_MAJOR=22
@@ -63,6 +59,29 @@ RUN set -eux; cd /tmp; \
     chmod -R a+rX /opt/nsis; cd /; rm -rf /tmp/*; \
     makensis -VERSION
 
+# Ferramentas que o Tauri usa para montar o AppImage, fixadas na imagem: o Tauri baixa o plugin de
+# uma release "continuous" que o upstream substitui sem aviso. Aqui cada arquivo é conferido pelo
+# SHA-256 oficial (o que o GitHub publica no próprio asset) e copiado para o cache do Tauri pelo
+# scripts/ci/build.sh, então o Tauri não baixa nada. Atualizar = trocar URL/hash aqui (revisando a
+# versão nova), publicar nova tag da imagem e atualizar scripts/tauri-tools.sha256.
+ARG TAURI_TOOLS_SRC=https://github.com
+ARG APPRUN_SHA256=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+ARG LINUXDEPLOY_SHA256=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+# linuxdeploy-plugin-appimage, build "continuous" publicada em 01/12/2026 (Actions run 46669275166).
+ARG LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256=31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098
+RUN set -eux; mkdir -p /opt/tauri-tools; cd /opt/tauri-tools; \
+    curl -fsSL -o AppRun-x86_64 "$TAURI_TOOLS_SRC/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64"; \
+    curl -fsSL -o linuxdeploy-07333c6-x86_64.AppImage "$TAURI_TOOLS_SRC/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage"; \
+    curl -fsSL -o linuxdeploy-plugin-appimage.AppImage "$TAURI_TOOLS_SRC/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage"; \
+    printf '%s  %s\n' \
+      "$APPRUN_SHA256" AppRun-x86_64 \
+      "$LINUXDEPLOY_SHA256" linuxdeploy-07333c6-x86_64.AppImage \
+      "$LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256" linuxdeploy-plugin-appimage.AppImage | sha256sum -c -; \
+    # Mesmo ajuste que o Tauri faz ao baixar: zera a marca "AI\x02" (bytes 8-10) do linuxdeploy,
+    # para ele rodar sem FUSE. O resultado é o hash revisado em scripts/tauri-tools.sha256.
+    dd if=/dev/zero of=linuxdeploy-07333c6-x86_64.AppImage bs=1 seek=8 count=3 conv=notrunc 2>/dev/null; \
+    chmod 755 /opt/tauri-tools/*
+
 # Caches (registry do cargo, SDK do Windows, npm) ficam num diretório montado do host.
 ENV CARGO_HOME=/cache/cargo \
     XWIN_CACHE_DIR=/cache/xwin \
@@ -71,3 +90,8 @@ ENV CARGO_HOME=/cache/cargo \
     HOME=/tmp/home
 
 WORKDIR /work
+
+# Versão da imagem no fim: trocar só a versão não refaz as camadas de cima.
+LABEL org.opencontainers.image.title="sysmo-2fa-build" \
+      org.opencontainers.image.version="1.100.0-2" \
+      org.opencontainers.image.description="Build do Sysmo 2FA: Rust + Tauri 2 (Linux e Windows via cargo-xwin), Node, NSIS"
